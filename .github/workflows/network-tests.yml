@@ -33,3 +33,20 @@ jobs:
           path: |
             Bin/**/Release (lite)/TrafficMonitor.exe
             Bin/**/Release (lite)/*.dll
+  full-x64:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile full application
+        shell: pwsh
+        run: |
+          msbuild TrafficMonitor.sln /m /nr:false /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrafficMonitor-Full-x64-network-fix
+          if-no-files-found: error
+          path: |
+            Bin/x64/Release/TrafficMonitor.exe
+            Bin/x64/Release/*.dll

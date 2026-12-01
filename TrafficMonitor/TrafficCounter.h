@@ -60,6 +60,16 @@ inline std::uint64_t BytesPerSecond(std::uint64_t bytes, std::uint64_t milliseco
     return SaturatingAdd(whole * 1000, fraction);
 }
 
+inline int TrafficPercent(std::uint64_t value, std::uint64_t maximum)
+{
+    if (maximum == 0)
+        return 0;
+    if (value >= maximum)
+        return 100;
+    // floor(floor(value * 1000 / maximum) / 10) == floor(value * 100 / maximum).
+    return static_cast<int>(BytesPerSecond(value, maximum) / 10);
+}
+
 class TrafficCounter
 {
 public:

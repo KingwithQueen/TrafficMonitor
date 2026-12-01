@@ -72,6 +72,12 @@ void TestCounters()
     CHECK(BytesPerSecond(maximum, maximum) == 1000);
     CHECK(BytesPerSecond(maximum - 1, maximum) == 999);
     CHECK(SaturatingAdd(maximum - 2, 4) == maximum);
+    CHECK(TrafficPercent(1, 0) == 0);
+    CHECK(TrafficPercent(100, 100) == 100);
+    CHECK(TrafficPercent(maximum, 100) == 100);
+    CHECK(TrafficPercent(maximum - 1, maximum) == 99);
+    CHECK(TrafficPercent(maximum / 2, maximum) == 49);
+    CHECK(TrafficPercent(33, 100) == 33);
     counter.Reset();
     counter.Update({{1, 0, 0}, {2, 0, 0}}, 1000);
     d = counter.Update({{1, maximum, maximum}, {2, maximum, maximum}}, 2000);

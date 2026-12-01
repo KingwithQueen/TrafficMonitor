@@ -2,6 +2,7 @@
 //
 
 #include "stdafx.h"
+#include "TrafficCounter.h"
 #include "TrafficMonitor.h"
 #include "TaskBarDlg.h"
 #include "afxdialogex.h"
@@ -276,7 +277,7 @@ void CTaskBarDlg::DrawDisplayItem(IDrawCommon& drawer, DisplayItem type, CRect r
             figure_value = CalculateNetspeedPercent(theApp.m_in_speed);
             break;
         case TDI_TOTAL_SPEED:
-            figure_value = CalculateNetspeedPercent(theApp.m_in_speed + theApp.m_out_speed);
+            figure_value = CalculateNetspeedPercent(traffic_monitor::SaturatingAdd(theApp.m_in_speed, theApp.m_out_speed));
             break;
         default:
             break;
@@ -1386,14 +1387,8 @@ void CTaskBarDlg::AddHisToList(CommonDisplayItem item_type, int current_usage_pe
 
 int CTaskBarDlg::CalculateNetspeedPercent(unsigned __int64 net_speed)
 {
-    int percet = 0;
-    unsigned __int64 max_value{ theApp.m_taskbar_data.GetNetspeedFigureMaxValueInBytes() };
-
-    if (net_speed >= max_value)
-        percet = 100;
-    else if (max_value > 0)
-        percet = net_speed * 100 / max_value;
-    return percet;
+    return traffic_monitor::TrafficPercent(net_speed,
+        theApp.m_taskbar_data.GetNetspeedFigureMaxValueInBytes());
 }
 
 bool CTaskBarDlg::CheckClickedItem(CPoint point)
