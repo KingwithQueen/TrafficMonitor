@@ -197,6 +197,7 @@ struct MainConfigData
 
     bool m_auto_select{ false };    //自动选择连接
     bool m_select_all{ false };     //统计所有连接的网速
+    string m_connection_id;        // Persistent interface GUID (legacy names migrate only if unambiguous)
     string m_connection_name;      //当前选择网络的名称
 
     wstring m_skin_name;            //选择的皮肤的名称

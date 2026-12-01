@@ -11,10 +11,12 @@
 
 IMPLEMENT_DYNAMIC(CNetworkInfoDlg, CBaseDialog)
 
-CNetworkInfoDlg::CNetworkInfoDlg(vector<NetWorkConection>& adapters, MIB_IFROW* pIfRow, int connection_selected, CWnd* pParent /*=NULL*/)
-    : CBaseDialog(IDD_NETWORK_INFO_DIALOG, pParent), m_connections(adapters), m_pIfRow(pIfRow), m_connection_selected(connection_selected)
+CNetworkInfoDlg::CNetworkInfoDlg(const vector<NetWorkConection>& adapters, int connection_selected, CWnd* pParent /*=NULL*/)
+    : CBaseDialog(IDD_NETWORK_INFO_DIALOG, pParent), m_connections(adapters), m_connection_selected(connection_selected)
 {
     m_current_connection = connection_selected;
+    if (m_connection_selected < 0 && !m_connections.empty())
+        m_connection_selected = 0;
 }
 
 CNetworkInfoDlg::~CNetworkInfoDlg()
@@ -25,13 +27,13 @@ CNetworkInfoDlg::~CNetworkInfoDlg()
 void CNetworkInfoDlg::ShowInfo()
 {
     CString temp;
-    MIB_IFROW& network_info = GetConnectIfTable(m_connection_selected);
+    const auto network_info = GetConnectIfTable(m_connection_selected);
     //接口名
-    m_info_list.SetItemText(0, 1, network_info.wszName);
+    m_info_list.SetItemText(0, 1, network_info.Alias);
     //接口描述
-    m_info_list.SetItemText(1, 1, CCommon::StrToUnicode((const char*)network_info.bDescr).c_str());
+    m_info_list.SetItemText(1, 1, network_info.Description);
     //连接类型
-    switch (network_info.dwType)
+    switch (network_info.Type)
     {
     case IF_TYPE_OTHER: temp = CCommon::LoadText(IDS_IF_TYPE_OTHER); break;
     case IF_TYPE_ETHERNET_CSMACD: temp = CCommon::LoadText(IDS_IF_TYPE_ETHERNET_CSMACD); break;
@@ -50,16 +52,16 @@ void CNetworkInfoDlg::ShowInfo()
     }
     m_info_list.SetItemText(2, 1, temp);
     //速度
-    temp.Format(_T("%dMbps"), network_info.dwSpeed / 1000000);
+    temp.Format(_T("%llu Mbps"), (std::max)(network_info.ReceiveLinkSpeed, network_info.TransmitLinkSpeed) / 1000000ULL);
     m_info_list.SetItemText(3, 1, temp);
     //适配器物理地址
     temp = _T("");
     char buff[3];
-    for (size_t i{}; i < network_info.dwPhysAddrLen; i++)
+    for (size_t i{}; i < (std::min)(network_info.PhysicalAddressLength, static_cast<ULONG>(IF_MAX_PHYS_ADDRESS_LENGTH)); i++)
     {
-        sprintf_s(buff, "%.2x", network_info.bPhysAddr[i]);
+        sprintf_s(buff, "%.2x", network_info.PhysicalAddress[i]);
         temp += buff;
-        if (i != network_info.dwPhysAddrLen - 1)
+        if (i != (std::min)(network_info.PhysicalAddressLength, static_cast<ULONG>(IF_MAX_PHYS_ADDRESS_LENGTH)) - 1)
             temp += _T('-');
     }
     m_info_list.SetItemText(4, 1, temp);
@@ -70,52 +72,38 @@ void CNetworkInfoDlg::ShowInfo()
     //默认网关
     m_info_list.SetItemText(7, 1, GetConnection(m_connection_selected).default_gateway.c_str());
     //连接状态
-    switch (network_info.dwOperStatus)
+    switch (network_info.OperStatus)
     {
-    case IF_OPER_STATUS_NON_OPERATIONAL: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_NON_OPERATIONAL); break;
-    case IF_OPER_STATUS_UNREACHABLE: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_UNREACHABLE); break;
-    case IF_OPER_STATUS_DISCONNECTED: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_DISCONNECTED); break;
-    case IF_OPER_STATUS_CONNECTING: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_CONNECTING); break;
-    case IF_OPER_STATUS_CONNECTED: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_CONNECTED); break;
-    case IF_OPER_STATUS_OPERATIONAL: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_OPERATIONAL); break;
-        //case IfOperStatusUp:
-        //    temp = CCommon::LoadText(IDS_IF_OPER_STATUS_UP);
-        //    break;
-        //case IfOperStatusDown:
-        //case IfOperStatusNotPresent:
-        //case IfOperStatusLowerLayerDown:
-        //    temp = CCommon::LoadText(IDS_IF_OPER_STATUS_DOWN);
-        //    break;
-        //case IfOperStatusTesting:
-        //case IfOperStatusUnknown:
-        //    temp = CCommon::LoadText(IDS_UNKNOW_STATUS);
-        //    break;
-        //case IfOperStatusDormant:
-        //    temp = CCommon::LoadText(IDS_IF_OPER_STATUS_DORMANT);
-            //break;
+    case IfOperStatusUp: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_OPERATIONAL); break;
+    case IfOperStatusDown:
+    case IfOperStatusLowerLayerDown:
+    case IfOperStatusNotPresent: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_DISCONNECTED); break;
+    case IfOperStatusDormant: temp = CCommon::LoadText(IDS_IF_OPER_STATUS_CONNECTING); break;
     default: temp = CCommon::LoadText(IDS_UNKNOW_STATUS); break;
     }
     m_info_list.SetItemText(8, 1, temp);
     //已接收字节数
-    temp.Format(_T("%s (%s)"), CCommon::IntToString(network_info.dwInOctets, true, true), CCommon::DataSizeToString(network_info.dwInOctets));
+    temp.Format(_T("%s (%s)"), CCommon::IntToString(network_info.InOctets, true, true), CCommon::DataSizeToString(network_info.InOctets));
     m_info_list.SetItemText(9, 1, temp);
     //已发送字节数
-    temp.Format(_T("%s (%s)"), CCommon::IntToString(network_info.dwOutOctets, true, true), CCommon::DataSizeToString(network_info.dwOutOctets));
+    temp.Format(_T("%s (%s)"), CCommon::IntToString(network_info.OutOctets, true, true), CCommon::DataSizeToString(network_info.OutOctets));
     m_info_list.SetItemText(10, 1, temp);
     //自程序启动以来已接收字节数
     unsigned __int64 in_bytes_since_start;
-    in_bytes_since_start = network_info.dwInOctets - GetConnection(m_connection_selected).in_bytes;
+    const auto initial_in = GetConnection(m_connection_selected).in_bytes;
+    in_bytes_since_start = network_info.InOctets >= initial_in ? network_info.InOctets - initial_in : 0;
     temp.Format(_T("%s (%s)"), CCommon::IntToString(in_bytes_since_start, true, true), CCommon::DataSizeToString(in_bytes_since_start));
     m_info_list.SetItemText(11, 1, temp);
     //自程序启动以来已发送字节数
     unsigned __int64 out_bytes_since_start;
-    out_bytes_since_start = network_info.dwOutOctets - GetConnection(m_connection_selected).out_bytes;
+    const auto initial_out = GetConnection(m_connection_selected).out_bytes;
+    out_bytes_since_start = network_info.OutOctets >= initial_out ? network_info.OutOctets - initial_out : 0;
     temp.Format(_T("%s (%s)"), CCommon::IntToString(out_bytes_since_start, true, true), CCommon::DataSizeToString(out_bytes_since_start));
     m_info_list.SetItemText(12, 1, temp);
 
     //显示当前选择指示
     CString str;
-    str.Format(_T("%d/%d"), m_connection_selected + 1, m_connections.size());
+    str.Format(_T("%d/%d"), m_connection_selected + 1, static_cast<int>(m_connections.size()));
     SetDlgItemText(IDC_INDEX_STATIC, str);
     CFont* font = GetFont();
     CWnd* index_static = GetDlgItem(IDC_INDEX_STATIC);
@@ -136,16 +124,15 @@ void CNetworkInfoDlg::GetProgramElapsedTime()
     m_info_list.SetItemText(13, 1, temp);
 }
 
-MIB_IFROW& CNetworkInfoDlg::GetConnectIfTable(int connection_index)
+MIB_IF_ROW2 CNetworkInfoDlg::GetConnectIfTable(int connection_index)
 {
-    static MIB_IFROW nouse{};
-    if (connection_index >= 0 && connection_index < static_cast<int>(m_connections.size()))
-    {
-        int index = m_connections[connection_index].index;
-        if (m_pIfRow != nullptr)
-            return m_pIfRow[index];
-    }
-    return nouse;
+    MIB_IF_ROW2 row{};
+    if (connection_index < 0 || connection_index >= static_cast<int>(m_connections.size()))
+        return row;
+    row.InterfaceLuid = m_connections[connection_index].interface_luid;
+    if (row.InterfaceLuid.Value == 0 || GetIfEntry2(&row) != NO_ERROR)
+        return MIB_IF_ROW2{};
+    return row;
 }
 
 NetWorkConection CNetworkInfoDlg::GetConnection(int connection_index)
@@ -158,48 +145,24 @@ NetWorkConection CNetworkInfoDlg::GetConnection(int connection_index)
 
 UINT CNetworkInfoDlg::GetInternetIPThreadFunc(LPVOID lpParam)
 {
-    CCommon::SetThreadLanguage(theApp.m_general_data.language.language_id);		//设置线程语言
-    CNetworkInfoDlg* p_instance = (CNetworkInfoDlg*)lpParam;
-    wstring ip_address, ip_location;
-
-    //IPV4
-    CCommon::GetInternetIp2(ip_address, ip_location, false);			//获取外网IP地址，
-    if (!IsWindow(p_instance->GetSafeHwnd()))		//如果当前对话框已经销毁，则退出线程
-        return 0;
-    if (!ip_address.empty())
+    // The worker owns only a shared result. Closing the dialog cannot leave a
+    // dangling CWnd pointer, and all list-control updates stay on the UI thread.
+    std::unique_ptr<std::shared_ptr<InternetIpResult>> holder(
+        static_cast<std::shared_ptr<InternetIpResult>*>(lpParam));
+    const auto result = *holder;
+    try
     {
-        CString info;
-        if (ip_location.empty())
-            info = ip_address.c_str();
-        else
-            info.Format(_T("%s (%s)"), ip_address.c_str(), ip_location.c_str());
-        p_instance->m_info_list.SetItemText(14, 1, info);
+        CCommon::GetInternetIp2(result->ipv4, result->ipv4_location, false);
+        CCommon::GetInternetIp2(result->ipv6, result->ipv6_location, true);
     }
-    else
+    catch (CException* exception)
     {
-        p_instance->m_info_list.SetItemText(14, 1, CCommon::LoadText(IDS_GET_FAILED));
+        exception->Delete();
     }
-
-    //IPV6
-    wstring ipv6_address, ipv6_location;
-    CCommon::GetInternetIp2(ip_address, ip_location, true);			//获取外网IP地址，
-    if (!IsWindow(p_instance->GetSafeHwnd()))		//如果当前对话框已经销毁，则退出线程
-        return 0;
-    if (!ip_address.empty())
+    catch (...)
     {
-        CString info;
-        if (ip_location.empty())
-            info = ip_address.c_str();
-        else
-            info.Format(_T("%s (%s)"), ip_address.c_str(), ip_location.c_str());
-        p_instance->m_info_list.SetItemText(15, 1, info);
     }
-    else
-    {
-        p_instance->m_info_list.SetItemText(15, 1, CCommon::LoadText(IDS_GET_FAILED));
-    }
-
-    p_instance->m_ip_acquired = true;
+    result->complete.store(true, std::memory_order_release);
     return 0;
 }
 
@@ -288,7 +251,6 @@ BOOL CNetworkInfoDlg::OnInitDialog()
 
     //CCommon::GetInternetIp();
     //if (theApp.m_cfg_data.m_show_internet_ip)
- //       m_pGetIPThread = AfxBeginThread(GetInternetIPThreadFunc, this);		//启动获取外网IP的线程
 
     //SetWindowPos(&wndNoTopMost, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);		//取消置顶
     m_info_list.GetToolTips()->SetWindowPos(&wndTopMost, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE);
@@ -336,7 +298,6 @@ void CNetworkInfoDlg::OnClose()
     // TODO: 在此添加消息处理程序代码和/或调用默认值
     //对话框关闭时强制结束获取IP地址的线程
     //if(theApp.m_cfg_data.m_show_internet_ip)
- //       TerminateThread(m_pGetIPThread->m_hThread, 0);
     CBaseDialog::OnClose();
 }
 
@@ -391,6 +352,24 @@ void CNetworkInfoDlg::OnTimer(UINT_PTR nIDEvent)
     if (nIDEvent == CONNECTION_DETAIL_TIMER)
     {
         GetProgramElapsedTime();
+        ShowInfo();
+        if (m_ip_query && m_ip_query->complete.load(std::memory_order_acquire))
+        {
+            const auto show_ip = [this](int row, const wstring& address, const wstring& location) {
+                CString text;
+                if (address.empty())
+                    text = CCommon::LoadText(IDS_GET_FAILED);
+                else if (location.empty())
+                    text = address.c_str();
+                else
+                    text.Format(L"%s (%s)", address.c_str(), location.c_str());
+                m_info_list.SetItemText(row, 1, text);
+            };
+            show_ip(14, m_ip_query->ipv4, m_ip_query->ipv4_location);
+            show_ip(15, m_ip_query->ipv6, m_ip_query->ipv6_location);
+            m_ip_query.reset();
+            m_ip_acquired = true;
+        }
     }
 
     CBaseDialog::OnTimer(nIDEvent);
@@ -417,11 +396,19 @@ void CNetworkInfoDlg::OnNMDblclkInfoList1(NMHDR* pNMHDR, LRESULT* pResult)
 {
     LPNMITEMACTIVATE pNMItemActivate = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
     // TODO: 在此添加控件通知处理程序代码
-    if (/*!theApp.m_cfg_data.m_show_internet_ip && */!m_ip_acquired && (pNMItemActivate->iItem == 14 || pNMItemActivate->iItem == 15))		//双击了IP地址一行时
+    if (/*!theApp.m_cfg_data.m_show_internet_ip && */!m_ip_acquired && !m_ip_query && (pNMItemActivate->iItem == 14 || pNMItemActivate->iItem == 15))		//双击了IP地址一行时
     {
         m_info_list.SetItemText(14, 1, CCommon::LoadText(IDS_ACQUIRING, _T("...")));
         m_info_list.SetItemText(15, 1, CCommon::LoadText(IDS_ACQUIRING, _T("...")));
-        m_pGetIPThread = AfxBeginThread(GetInternetIPThreadFunc, this);
+        m_ip_query = std::make_shared<InternetIpResult>();
+        auto* request = new std::shared_ptr<InternetIpResult>(m_ip_query);
+        if (AfxBeginThread(GetInternetIPThreadFunc, request) == nullptr)
+        {
+            delete request;
+            m_ip_query.reset();
+            m_info_list.SetItemText(14, 1, CCommon::LoadText(IDS_GET_FAILED));
+            m_info_list.SetItemText(15, 1, CCommon::LoadText(IDS_GET_FAILED));
+        }
     }
     *pResult = 0;
 }

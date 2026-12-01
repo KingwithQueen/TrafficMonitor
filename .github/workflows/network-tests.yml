@@ -1,0 +1,35 @@
+name: Network accounting validation
+on:
+  push:
+    branches: [master, 'fix/network-accounting']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run network regression tests
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }}
+          call tests\run-network-tests.cmd
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile Lite application
+        shell: pwsh
+        run: |
+          msbuild TrafficMonitor_Lite.sln /m /nr:false /p:Configuration="Release (lite)" /p:Platform=${{ matrix.arch }} /p:PlatformToolset=v143 /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrafficMonitor-Lite-${{ matrix.arch }}-network-fix
+          if-no-files-found: error
+          path: |
+            Bin/**/Release (lite)/TrafficMonitor.exe
+            Bin/**/Release (lite)/*.dll

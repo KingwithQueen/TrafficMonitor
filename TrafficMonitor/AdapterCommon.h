@@ -1,41 +1,27 @@
-#pragma once
+ï»¿#pragma once
 #include "Common.h"
+#include "NetworkInterface.h"
 
-//±£´æÒ»¸öÍøÂçÁ¬½ÓĞÅÏ¢
 struct NetWorkConection
 {
-	int index{};			//¸ÃÁ¬½ÓÔÚMIB_IFTABLEÖĞµÄË÷Òı
-	string description;		//ÍøÂçÃèÊö£¨»ñÈ¡×ÔGetAdapterInfo£©
-	string description_2;	//ÍøÂçÃèÊö£¨»ñÈ¡×ÔGetIfTable£©
-	unsigned int in_bytes;	//³õÊ¼Ê±ÒÑ½ÓÊÕ×Ö½ÚÊı
-	unsigned int out_bytes;	//³õÊ¼Ê±ÒÑ·¢ËÍ×Ö½ÚÊı
-	wstring ip_address{ L"-.-.-.-" };	//IPµØÖ·
-	wstring subnet_mask{ L"-.-.-.-" };	//×ÓÍøÑÚÂë
-	wstring default_gateway{ L"-.-.-.-" };	//Ä¬ÈÏÍø¹Ø
+    NET_LUID interface_luid{};
+    NET_IFINDEX interface_index{};
+    string interface_id; // Persistent GUID; names are presentation only.
+    string description;
+    string description_2;
+    wstring alias;
+    unsigned __int64 in_bytes{};
+    unsigned __int64 out_bytes{};
+    wstring ip_address{ L"-.-.-.-" };
+    wstring subnet_mask{ L"-.-.-.-" };
+    wstring default_gateway{ L"-.-.-.-" };
 };
 
 class CAdapterCommon
 {
 public:
-	CAdapterCommon();
-	~CAdapterCommon();
-
-	//»ñÈ¡ÍøÂçÁ¬½ÓÁĞ±í£¬Ìî³äÍøÂçÃèÊö¡¢IPµØÖ·¡¢×ÓÍøÑÚÂë¡¢Ä¬ÈÏÍø¹ØĞÅÏ¢
-	static void GetAdapterInfo(vector<NetWorkConection>& adapters);
-
-	//Ë¢ĞÂÍøÂçÁ¬½ÓÁĞ±íÖĞµÄIPµØÖ·¡¢×ÓÍøÑÚÂë¡¢Ä¬ÈÏÍø¹ØĞÅÏ¢
-	static void RefreshIpAddress(vector<NetWorkConection>& adapters);
-
-	//»ñÈ¡ÍøÂçÁĞ±íÖĞÃ¿¸öÍøÂçÁ¬½ÓµÄMIB_IFTABLEÖĞµÄË÷Òı¡¢³õÊ¼Ê±ÒÑ½ÓÊÕ/·¢ËÍ×Ö½ÚÊıµÄĞÅÏ¢
-	static void GetIfTableInfo(vector<NetWorkConection>& adapters, MIB_IFTABLE* pIfTable);
-
-	//Ö±½Ó½«MIB_IFTABLEÖĞµÄËùÓĞÁ¬½ÓÌí¼Óµ½adaptersÈİÆ÷ÖĞ
-	static void GetAllIfTableInfo(vector<NetWorkConection>& adapters, MIB_IFTABLE* pIfTable);
-private:
-	//¸ù¾İÒ»¸öÍøÂçÁ¬½ÓÃèÊöÅĞ¶ÏÊÇ·ñÔÚIfTableÁĞ±íÀï£¬·µ»ØË÷Òı£¬ÕÒ²»µ½Ôò·µ»Ø-1
-	static int FindConnectionInIfTable(string connection, MIB_IFTABLE* pIfTable);
-
-	//¸ù¾İÒ»¸öÍøÂçÁ¬½ÓÃèÊöÅĞ¶ÏÊÇ·ñÔÚIfTable½ÓÁĞ±íÀï£¬·µ»ØË÷Òı£¬ÕÒ²»µ½Ôò·µ»Ø-1¡£Ö»ĞèÒª²¿·ÖÆ¥Åä
-	static int FindConnectionInIfTableFuzzy(string connection, MIB_IFTABLE* pIfTable);
+    static void GetAdapterInfo(vector<NetWorkConection>& adapters);
+    static void RefreshIpAddress(vector<NetWorkConection>& adapters);
+    static void GetConnections(vector<NetWorkConection>& adapters,
+        const vector<MIB_IF_ROW2>& rows, bool show_all);
 };
-
