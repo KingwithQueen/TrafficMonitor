@@ -8,7 +8,9 @@ The old network selection did not retain the adapter's actual interface identity
 
 `MIB_IFROW.dwInOctets/dwOutOctets` are DWORDs even in a 64-bit executable. The network backend and connection details now use the actual ULONG64 `MIB_IF_ROW2.InOctets/OutOctets` values through GetIfTable2/GetIfEntry2. GetAdaptersInfo remains only for optional IPv4 address metadata; it no longer determines network enumeration, identity or byte counts. IPv6-only interfaces remain selectable, but the details page still does not enumerate all IPv6 addresses.
 
-Accounting is per interface, then summed. First observations, adapter replacement, removal, resets and duplicate identities cannot inject lifetime totals. Each direction resets independently. A successful read after an API failure establishes a new baseline. Rates use the actual monotonic GetTickCount64 interval, not wall-clock time or the nominal timer interval. Zero/non-increasing sample timestamps do not divide by zero or consume the previous baseline. Rate and total additions are checked against unsigned 64-bit overflow.
+Accounting is per interface, then summed. First observations, adapter replacement, removal, resets and duplicate identities cannot inject lifetime totals. Each direction resets independently. A successful read after an API failure or an observed disconnect of a manually selected NIC establishes a new baseline. Rate and total additions are checked against unsigned 64-bit overflow.
+
+Each GetIfTable2 snapshot is timed at the midpoint of the monotonic GetTickCount64 readings around the OS call, before copying rows or rebuilding menus. Previously, a 900 ms delay processing the first of two snapshots taken 1 s apart could make their timestamps only 100 ms apart and inflate the displayed rate tenfold even on one NIC. If a timer callback runs less than half the configured interval after the last rate publication, bytes still count toward history immediately, but the display holds the last rate and incorporates those bytes in the next rate window. The denominator is the actual elapsed time, not a fixed timer interval. Repeated or backward timestamps leave the previous sample baseline and displayed rate intact.
 
 Automatic selection and aggregate mode prefer connected physical interfaces and exclude loopback, filter and endpoint interfaces; tunnels are not added on top of physical egress. If no physical interface is available, connected ordinary virtual interfaces are the fallback, which is useful inside a VM. **This is an intentional aggregate-mode behavior change.** Generic deduplication across arbitrary VM/bridge/VPN topologies is not possible from interface counters alone. Manual selection of a specific interface remains exact; selecting a virtual interface intentionally measures that interface.
 
@@ -20,6 +22,19 @@ History saving now serializes the authoritative in-memory records, including the
 
 Three popup-menu HMENU values were narrowed to UINT in x64 builds; they now use UINT_PTR. The network graph percentage also uses bounded overflow-safe arithmetic, including its combined upload/download total.
 
+## Fork maintenance
+
+Fork changes belong on `主要` (the maintenance branch). Use `upstream/master` or a separate sync branch to bring in official changes; don't rewrite existing branches that contain older Fork commits.
+
+```powershell
+git fetch upstream
+git switch 主要
+git merge upstream/master
+git push origin 主要
+```
+
+In a fresh clone, first register the upstream remote with `git remote add upstream https://github.com/zhongyang219/TrafficMonitor.git`.
+
 ## Automated validation
 
 Run from the appropriate Visual Studio x64 or x86 Developer Command Prompt:
@@ -28,7 +43,7 @@ Run from the appropriate Visual Studio x64 or x86 Developer Command Prompt:
 tests\run-network-tests.cmd
 ```
 
-The test executable builds the same production counter and interface helpers with `/W4 /WX`. It covers zero-origin counters, crossing 4 GiB, intervals containing more than 4 GiB, actual elapsed time, duplicate/backward timestamps, independent RX/TX resets, table reorder, NIC addition/removal/replacement, duplicate LUIDs, selection/API-failure reset, saturation and graph arithmetic. It includes 10,000 deterministic arithmetic reference checks and read-only GetIfTable2/GetIfEntry2 checks against the host's real interfaces. The final assertion count depends on the number of interfaces on the test host.
+The test executable builds the same production counter and interface helpers with `/W4 /WX`. It covers zero-origin counters, crossing 4 GiB, intervals containing more than 4 GiB, actual elapsed time, duplicate/backward timestamps, independent RX/TX resets, table reorder, NIC addition/removal/replacement, duplicate LUIDs, selection/API-failure reset, saturation and graph arithmetic. It also covers a tenfold timing spike from delayed processing, closely spaced callbacks, and disconnect/reconnect without losing already-counted bytes. It includes 10,000 deterministic arithmetic reference checks and read-only GetIfTable2/GetIfEntry2 checks against the host's real interfaces. The final assertion count depends on the number of interfaces on the test host.
 
 `.github/workflows/network-tests.yml` runs x86/x64 tests and Lite builds, and independently attempts a full x64 application build. Full and Lite use the same corrected accounting code. The full build additionally requires the original LibreHardwareMonitor dependency and C++/CLI/.NET Framework build components. Consult the actual workflow result and artifact, not the existence of the workflow file, for evidence that a particular build succeeded. No release is created automatically by this validation workflow.
 

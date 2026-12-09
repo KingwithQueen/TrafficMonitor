@@ -94,6 +94,50 @@ void TestCounters()
     }
 }
 
+void TestSamplingRate()
+{
+    constexpr std::uint64_t minimum_rate_interval = 500; // 1 s monitor timer
+    // Both snapshots are 1 s apart, but UI work after the first took 900 ms.
+    TrafficCounter old_timing;
+    old_timing.Update({{1, 0, 0}}, 1900);
+    CHECK(old_timing.Update({{1, 120000, 60000}}, 2000).receive_rate == 1200000);
+
+    TrafficCounter counter;
+    counter.Update({{1, 0, 0}}, 1000, minimum_rate_interval);
+    auto d = counter.Update({{1, 120000, 60000}}, 2000, minimum_rate_interval);
+    CHECK(d.receive_rate == 120000 && d.send_rate == 60000);
+
+    // A delayed callback can be followed by a short callback in which Windows
+    // reports a burst. Count the bytes now, but don't use 100 ms as the rate window.
+    d = counter.Update({{1, 210000, 110000}}, 2100, minimum_rate_interval);
+    CHECK(d.received == 90000 && d.sent == 50000);
+    CHECK(d.receive_rate == 120000 && d.send_rate == 60000);
+    d = counter.Update({{1, 215000, 115000}}, 2100, minimum_rate_interval);
+    CHECK(d.received == 0 && d.receive_rate == 120000);
+    d = counter.Update({{1, 240000, 120000}}, 3000, minimum_rate_interval);
+    CHECK(d.received == 30000 && d.sent == 10000);
+    CHECK(d.receive_rate == 120000 && d.send_rate == 60000);
+    d = counter.Update({{1, 250000, 125000}}, 3100, minimum_rate_interval);
+    CHECK(d.received == 10000 && d.receive_rate == 120000);
+
+    // A disconnected manually selected NIC has no sample. Reconnecting with
+    // the same LUID starts a fresh baseline, without a stale rate or pending bytes.
+    d = counter.Update({}, 3200, minimum_rate_interval);
+    CHECK(d.received == 0 && d.receive_rate == 0 && d.send_rate == 0);
+    d = counter.Update({{1, 5000000, 5000000}}, 3300, minimum_rate_interval);
+    CHECK(d.received == 0 && d.receive_rate == 0);
+    d = counter.Update({{1, 5001000, 5000500}}, 3800, minimum_rate_interval);
+    CHECK(d.received == 1000 && d.sent == 500);
+    CHECK(d.receive_rate == 2000 && d.send_rate == 1000);
+    d = counter.Update({{1, 5001100, 5000600}}, 3900, minimum_rate_interval);
+    CHECK(d.received == 100 && d.receive_rate == 2000);
+    counter.Reset(); // API failure, interface selection, or resume
+    d = counter.Update({{2, 4000000, 2000000}}, 4000, minimum_rate_interval);
+    CHECK(d.received == 0 && d.receive_rate == 0);
+    d = counter.Update({{2, 4002000, 2001000}}, 4500, minimum_rate_interval);
+    CHECK(d.received == 2000 && d.receive_rate == 4000 && d.send_rate == 2000);
+}
+
 #ifdef _WIN32
 void TestWindowsInterfaces()
 {
@@ -131,8 +175,11 @@ void TestWindowsInterfaces()
     CHECK(InterfaceIdentities(rows) == InterfaceIdentities({physical, filter, loopback}));
     CHECK(InterfaceIdentities(rows) != InterfaceIdentities({physical, filter, tunnel}));
 
-    // Read-only smoke test of the SAME adapter-table helper used by the application.
-    CHECK(ReadInterfaceTable(rows));
+    // Read-only smoke test of the SAME timed adapter-table helper used by the application.
+    const auto before = GetTickCount64();
+    ULONGLONG sample_time_ms = 0;
+    CHECK(ReadInterfaceTable(rows, &sample_time_ms));
+    CHECK(sample_time_ms >= before && sample_time_ms <= GetTickCount64());
     std::size_t found = 0;
     for (const auto& row : rows)
     {
@@ -154,6 +201,7 @@ int main()
     try
     {
         TestCounters();
+        TestSamplingRate();
 #ifdef _WIN32
         TestWindowsInterfaces();
 #endif

@@ -1,7 +1,7 @@
 name: Network accounting validation
 on:
   push:
-    branches: [master, 'fix/network-accounting']
+    branches: ['主要']
   pull_request:
   workflow_dispatch:
 permissions:

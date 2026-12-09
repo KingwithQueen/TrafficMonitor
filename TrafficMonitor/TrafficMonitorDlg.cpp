@@ -1169,7 +1169,8 @@ static int GetMonitorTimerCount(int second)
 void CTrafficMonitorDlg::DoNetworkAcquisition()
 {
     vector<MIB_IF_ROW2> rows;
-    if (!traffic_monitor::ReadInterfaceTable(rows))
+    ULONGLONG sample_time_ms{};
+    if (!traffic_monitor::ReadInterfaceTable(rows, &sample_time_ms))
     {
         m_traffic_counter.Reset();
         std::lock_guard<std::mutex> lock(m_network_speed_mutex);
@@ -1191,7 +1192,7 @@ void CTrafficMonitorDlg::DoNetworkAcquisition()
     if (!theApp.m_cfg_data.m_select_all)
     {
         const auto row = GetConnectIfTable(m_connection_selected);
-        if (row.InterfaceLuid.Value != 0)
+        if (row.InterfaceLuid.Value != 0 && row.OperStatus == IfOperStatusUp)
             samples.push_back({row.InterfaceLuid.Value, row.InOctets, row.OutOctets});
     }
     else
@@ -1214,8 +1215,10 @@ void CTrafficMonitorDlg::DoNetworkAcquisition()
             samples.push_back({row->InterfaceLuid.Value, row->InOctets, row->OutOctets});
         }
     }
-    const auto now = GetTickCount64(); // monotonic; changing the wall clock cannot multiply the speed
-    const auto delta = m_traffic_counter.Update(samples, now);
+    // A delayed UI timer can be followed by a closely spaced callback. Combine
+    // those samples rather than publishing a rate from a fraction of the usual interval.
+    const auto minimum_rate_interval_ms = (std::max)(1, theApp.m_general_data.monitor_time_span / 2);
+    const auto delta = m_traffic_counter.Update(samples, sample_time_ms, minimum_rate_interval_ms);
     {
         std::lock_guard<std::mutex> lock(m_network_speed_mutex);
         theApp.m_in_speed = delta.receive_rate;
@@ -1248,11 +1251,11 @@ void CTrafficMonitorDlg::DoNetworkAcquisition()
     m_history_traffic.GetTodayTraffic().down_kBytes = theApp.m_today_down_traffic / 1024u;
     const auto kbytes = m_history_traffic.GetTodayTraffic().kBytes();
     if (m_network_last_save == 0)
-        m_network_last_save = now;
-    if (date_changed || (now - m_network_last_save >= 30000 && kbytes != m_network_last_saved_kbytes))
+        m_network_last_save = sample_time_ms;
+    if (date_changed || (sample_time_ms - m_network_last_save >= 30000 && kbytes != m_network_last_saved_kbytes))
     {
         SaveHistoryTraffic();
-        m_network_last_save = now;
+        m_network_last_save = sample_time_ms;
         m_network_last_saved_kbytes = kbytes;
     }
 }

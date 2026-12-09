@@ -11,13 +11,18 @@
 
 namespace traffic_monitor
 {
-inline bool ReadInterfaceTable(std::vector<MIB_IF_ROW2>& rows)
+inline bool ReadInterfaceTable(std::vector<MIB_IF_ROW2>& rows, ULONGLONG* sample_time_ms = nullptr)
 {
     PMIB_IF_TABLE2 table = nullptr;
+    const auto start_ms = sample_time_ms ? GetTickCount64() : 0;
     const auto status = GetIfTable2(&table);
+    const auto end_ms = sample_time_ms ? GetTickCount64() : 0;
     std::unique_ptr<MIB_IF_TABLE2, decltype(&FreeMibTable)> owner(table, &FreeMibTable);
     if (status != NO_ERROR || table == nullptr)
         return false;
+    // The counters are read inside the OS call, not when the UI finishes processing them.
+    if (sample_time_ms)
+        *sample_time_ms = start_ms + (end_ms - start_ms) / 2;
     rows.assign(table->Table, table->Table + table->NumEntries);
     return true;
 }

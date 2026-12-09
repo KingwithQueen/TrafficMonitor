@@ -77,16 +77,19 @@ public:
     {
         m_previous.clear();
         m_has_time = false;
+        m_rate_window = {};
     }
 
-    TrafficDelta Update(const std::vector<InterfaceCounters>& interfaces, std::uint64_t now_ms)
+    TrafficDelta Update(const std::vector<InterfaceCounters>& interfaces, std::uint64_t now_ms,
+        std::uint64_t minimum_rate_interval_ms = 1)
     {
-        TrafficDelta result;
-        // Preserve the baseline if two reads have the same timestamp. No division
-        // by zero, and their bytes are included in the next usable interval.
+        // Preserve the baseline if two reads have the same timestamp. Their bytes
+        // will be included in the next usable interval; don't flash a zero rate.
         if (m_has_time && now_ms <= m_time)
-            return result;
+            return {0, 0, m_rate_window.receive_rate, m_rate_window.send_rate};
 
+        TrafficDelta result;
+        bool has_baseline = false;
         std::map<std::uint64_t, InterfaceCounters> current;
         for (const auto& row : interfaces)
         {
@@ -95,17 +98,34 @@ public:
             const auto old = m_previous.find(row.id);
             if (!m_has_time || old == m_previous.end())
                 continue; // A new interface contributes no lifetime traffic.
+            has_baseline = true;
             // A driver reset affects only that interface and that direction.
             if (row.received >= old->second.received)
                 result.received = SaturatingAdd(result.received, row.received - old->second.received);
             if (row.sent >= old->second.sent)
                 result.sent = SaturatingAdd(result.sent, row.sent - old->second.sent);
         }
-        if (m_has_time)
+        if (!has_baseline)
         {
-            result.receive_rate = BytesPerSecond(result.received, now_ms - m_time);
-            result.send_rate = BytesPerSecond(result.sent, now_ms - m_time);
+            m_rate_window = {};
+            m_rate_time = now_ms;
         }
+        else
+        {
+            // Count bytes once for history, even when the display window is not ready.
+            m_rate_window.received = SaturatingAdd(m_rate_window.received, result.received);
+            m_rate_window.sent = SaturatingAdd(m_rate_window.sent, result.sent);
+            const auto elapsed_ms = now_ms - m_rate_time;
+            if (elapsed_ms >= minimum_rate_interval_ms)
+            {
+                m_rate_window.receive_rate = BytesPerSecond(m_rate_window.received, elapsed_ms);
+                m_rate_window.send_rate = BytesPerSecond(m_rate_window.sent, elapsed_ms);
+                m_rate_window.received = m_rate_window.sent = 0;
+                m_rate_time = now_ms;
+            }
+        }
+        result.receive_rate = m_rate_window.receive_rate;
+        result.send_rate = m_rate_window.send_rate;
         m_previous.swap(current); // Retire missing interfaces, including their baselines.
         m_time = now_ms;
         m_has_time = true;
@@ -116,5 +136,7 @@ private:
     std::map<std::uint64_t, InterfaceCounters> m_previous;
     std::uint64_t m_time{};
     bool m_has_time{};
+    TrafficDelta m_rate_window{}; // Pending bytes and the most recent published rates.
+    std::uint64_t m_rate_time{};
 };
 }
